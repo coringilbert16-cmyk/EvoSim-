@@ -3753,7 +3753,9 @@ mod tests {
         // open field that production Simulation now owns. This verifies the
         // complete material + field inventory, not only the local debit helper.
         let mut field_funded_simulation = simulation.clone();
-        field_funded_simulation.energy_ledger.total_structural_energy_delta = 0.0;
+        field_funded_simulation
+            .energy_ledger
+            .total_structural_energy_delta = 0.0;
         let ambient_config = crate::world_generated_ambient_mode::AmbientModeConfig::new(
             field_funded_simulation.environment.width * field_funded_simulation.environment.height,
             1.0,
@@ -3762,23 +3764,23 @@ mod tests {
         )
         .unwrap();
         field_funded_simulation.ambient_energy =
-            crate::world_generated_ambient_mode::WorldGeneratedAmbientMode::new(
-                ambient_config,
-                0,
-            )
-            .unwrap();
+            crate::world_generated_ambient_mode::WorldGeneratedAmbientMode::new(ambient_config, 0)
+                .unwrap();
         let ambient_held = field_funded_simulation.ambient_energy.sample().total_energy;
-        field_funded_simulation.energy_ledger.initial_ambient_energy_held = ambient_held;
-        field_funded_simulation.energy_ledger.total_ambient_energy_held = ambient_held;
+        field_funded_simulation
+            .energy_ledger
+            .initial_ambient_energy_held = ambient_held;
+        field_funded_simulation
+            .energy_ledger
+            .total_ambient_energy_held = ambient_held;
         let mut open_field = crate::closed_boundary_wave_solver::OpenBoundaryWaveField::new(
             30, 30, 1.0, 0.2, 2, 1.0,
         )
         .unwrap();
         for y in 0..30 {
             for x in 0..30 {
-                let radius_squared =
-                    (x as f64 - contact_position.0).powi(2)
-                        + (y as f64 - contact_position.1).powi(2);
+                let radius_squared = (x as f64 - contact_position.0).powi(2)
+                    + (y as f64 - contact_position.1).powi(2);
                 let current = 20.0 * (-radius_squared / 8.0).exp();
                 open_field
                     .set_initial_state(x, y, current - 0.1 * current, current)
@@ -3809,16 +3811,18 @@ mod tests {
             contact_position.1,
         );
         let mut field_funded_accumulation = BTreeMap::new();
-        let settlement =
-            resolve_environmental_preserving_accumulation_field_funded_with_provider(
-                operation.clone(),
-                &mut field_funded_simulation.environment,
-                &mut field_funded_simulation.energy_ledger,
-                &mut field_funded_accumulation,
-                &mut provider,
-            );
+        let settlement = resolve_environmental_preserving_accumulation_field_funded_with_provider(
+            operation.clone(),
+            &mut field_funded_simulation.environment,
+            &mut field_funded_simulation.energy_ledger,
+            &mut field_funded_accumulation,
+            &mut provider,
+        );
         field_funded_simulation.environment.spatial_wave_field = Some(provider.into_field());
-        assert!(settlement.is_some(), "eligible field-funded COMBINE must commit");
+        assert!(
+            settlement.is_some(),
+            "eligible field-funded COMBINE must commit"
+        );
         let final_field_energy = field_funded_simulation
             .environment
             .spatial_wave_field
