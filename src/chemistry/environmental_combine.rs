@@ -3739,9 +3739,8 @@ mod tests {
                 accumulation.values().copied().collect::<Vec<_>>()
             )
         });
-        let contact_position =
-            field_funding_contact_position(&operation, &simulation.environment)
-                .expect("selected COMBINE endpoints must resolve to a physical world-space contact");
+        let contact_position = field_funding_contact_position(&operation, &simulation.environment)
+            .expect("selected COMBINE endpoints must resolve to a physical world-space contact");
         assert!(
             contact_position.0 >= 0.0
                 && contact_position.0 <= simulation.environment.width
