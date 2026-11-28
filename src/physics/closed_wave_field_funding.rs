@@ -176,13 +176,19 @@ impl EnvironmentalEnergyProvider for OpenWaveFieldFundingSource {
     }
 
     fn commit_funding(&mut self, staged_source: Self::StagedSource) {
-        debug_assert!(self.pending, "open-field funding must be staged before commit");
+        debug_assert!(
+            self.pending,
+            "open-field funding must be staged before commit"
+        );
         self.field = staged_source.field;
         self.pending = false;
     }
 
     fn cancel_funding(&mut self, _staged_source: Self::StagedSource) {
-        debug_assert!(self.pending, "open-field funding must be staged before cancel");
+        debug_assert!(
+            self.pending,
+            "open-field funding must be staged before cancel"
+        );
         self.pending = false;
     }
 }
@@ -440,10 +446,9 @@ mod tests {
         source.commit_funding(retry.staged_source);
     }
     fn ambient_mode() -> crate::world_generated_ambient_mode::WorldGeneratedAmbientMode {
-        let config = crate::world_generated_ambient_mode::AmbientModeConfig::new(
-            81.0, 2.0, 0.0, 0.0,
-        )
-        .unwrap();
+        let config =
+            crate::world_generated_ambient_mode::AmbientModeConfig::new(81.0, 2.0, 0.0, 0.0)
+                .unwrap();
         crate::world_generated_ambient_mode::WorldGeneratedAmbientMode::new(config, 0).unwrap()
     }
 
@@ -453,7 +458,9 @@ mod tests {
             for x in 0..9 {
                 let radius_squared = (x as f64 - 4.0).powi(2) + (y as f64 - 4.0).powi(2);
                 let current = (-radius_squared / 8.0).exp();
-                field.set_initial_state(x, y, current - 0.1 * current, current).unwrap();
+                field
+                    .set_initial_state(x, y, current - 0.1 * current, current)
+                    .unwrap();
             }
         }
         field
@@ -471,7 +478,11 @@ mod tests {
         assert!(staged.satisfies_request());
         assert_eq!(staged.transferred, 0.001);
         assert_eq!(
-            source.field().combined_energy(&ambient).unwrap().total_energy,
+            source
+                .field()
+                .combined_energy(&ambient)
+                .unwrap()
+                .total_energy,
             initial,
             "staging must not mutate the live ambient-aware field"
         );
@@ -479,7 +490,11 @@ mod tests {
 
         source.commit_funding(staged.staged_source);
         assert!(!source.has_pending_funding());
-        let final_energy = source.field().combined_energy(&ambient).unwrap().total_energy;
+        let final_energy = source
+            .field()
+            .combined_energy(&ambient)
+            .unwrap()
+            .total_energy;
         assert!((initial - final_energy - 0.001).abs() < 2.0e-10);
     }
 
@@ -492,11 +507,22 @@ mod tests {
         let staged = source
             .stage_funding(EnvironmentalEnergyRequest::new(0.001).unwrap())
             .unwrap();
-        assert!(source.stage_funding(EnvironmentalEnergyRequest::new(1.0e6).unwrap()).is_none());
+        assert!(source
+            .stage_funding(EnvironmentalEnergyRequest::new(1.0e6).unwrap())
+            .is_none());
         source.cancel_funding(staged.staged_source);
         assert!(!source.has_pending_funding());
-        assert_eq!(source.field().combined_energy(&ambient).unwrap().total_energy, initial);
-        assert!(source.stage_funding(EnvironmentalEnergyRequest::new(1.0e6).unwrap()).is_none());
+        assert_eq!(
+            source
+                .field()
+                .combined_energy(&ambient)
+                .unwrap()
+                .total_energy,
+            initial
+        );
+        assert!(source
+            .stage_funding(EnvironmentalEnergyRequest::new(1.0e6).unwrap())
+            .is_none());
     }
 
     #[test]
