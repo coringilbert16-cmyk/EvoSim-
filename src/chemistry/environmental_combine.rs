@@ -1658,12 +1658,8 @@ where
 {
     let key = operation.accumulation_key.clone();
     let accumulated_reaction = operation.accumulated_reaction;
-    let settlement = resolve_environmental_field_funded_with_provider(
-        operation,
-        environment,
-        ledger,
-        provider,
-    );
+    let settlement =
+        resolve_environmental_field_funded_with_provider(operation, environment, ledger, provider);
     if settlement.is_none() {
         accumulation.insert(key, accumulated_reaction);
     }
