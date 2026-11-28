@@ -500,7 +500,6 @@ mod tests {
     }
 
     #[test]
-    fn multi_site_boundary_stage_debits_measured_energy_proportionally_and_atomically() {    #[test]
     fn multi_site_boundary_stage_debits_measured_energy_proportionally_and_atomically() {
         let field = energized_field();
         let initial_energy = field.energy();
