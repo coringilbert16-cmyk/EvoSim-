@@ -1,8 +1,9 @@
-//! Staged adapter from the isolated closed wave field to chemistry's
-//! environmental funding contract.
+//! Staged adapters from spatial wave fields to chemistry's environmental
+//! funding contract.
 //!
-//! This remains an isolated reference. It does not connect the field to the
-//! production simulation tick or alter chemistry's structural-energy model.
+//! The closed-boundary adapter remains an isolated reference. The open-boundary
+//! adapter is used by production COMBINE when an ambient-aware field is installed;
+//! both preserve staged, atomic field debits and the shared reaction ledger.
 
 use crate::closed_boundary_wave_solver::{
     ClosedBoundaryWaveField, ClosedWaveError, MatterEnergyAccount, OpenBoundaryWaveField,
