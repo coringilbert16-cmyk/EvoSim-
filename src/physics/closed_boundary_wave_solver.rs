@@ -1222,6 +1222,91 @@ impl OpenBoundaryWaveField {
         })
     }
 
+    /// Transfer energy from the composed ambient + disturbance field into matter.
+    /// The local impulse is solved against the combined leapfrog invariant, including
+    /// the ambient/disturbance cross term at the same velocity half-step.
+    pub(crate) fn transfer_to_matter_with_ambient(
+        &mut self,
+        x_l: f64,
+        y_l: f64,
+        amount: f64,
+        matter: &mut MatterEnergyAccount,
+        ambient: &crate::world_generated_ambient_mode::WorldGeneratedAmbientMode,
+    ) -> Result<(), ClosedWaveError> {
+        validate_transfer_amount(amount)?;
+        if !matter.stored_energy.is_finite() || matter.stored_energy < 0.0 {
+            return Err(ClosedWaveError::InvalidState);
+        }
+        if amount == 0.0 {
+            return Ok(());
+        }
+        let credited = matter.stored_energy + amount;
+        if !credited.is_finite() {
+            return Err(ClosedWaveError::InvalidState);
+        }
+
+        let ambient_sample = ambient
+            .sample_at_time(self.velocity_time_ticks())
+            .map_err(|_| ClosedWaveError::InvalidState)?;
+        if ambient_sample.field_normalization.to_bits() != self.inner.normalization.to_bits() {
+            return Err(ClosedWaveError::InvalidState);
+        }
+        let nodes = self.inner.local_interaction_nodes(x_l, y_l)?;
+        let (quadratic, disturbance_linear) =
+            self.inner.local_impulse_energy_coefficients(x_l, y_l)?;
+        let weight_sum = nodes.iter().map(|(_, weight)| *weight).sum::<f64>();
+        let cross_linear = 2.0
+            * self.inner.normalization
+            * ambient_sample.carrier_velocity
+            * self.inner.spacing.powi(2)
+            * weight_sum
+            / self.inner.time_step;
+        let linear = disturbance_linear + cross_linear;
+        let discriminant = linear * linear - 4.0 * quadratic * amount;
+        if !weight_sum.is_finite()
+            || !linear.is_finite()
+            || !discriminant.is_finite()
+            || discriminant < 0.0
+            || linear == 0.0
+        {
+            return Err(ClosedWaveError::InsufficientLocalFieldEnergy);
+        }
+        let root = discriminant.sqrt();
+        let impulse = -2.0 * amount / (linear + linear.signum() * root);
+        if !impulse.is_finite() {
+            return Err(ClosedWaveError::InvalidState);
+        }
+
+        let before = self.combined_energy(ambient)?.total_energy;
+        let original_values: Vec<_> = nodes
+            .iter()
+            .filter(|(_, weight)| *weight != 0.0)
+            .map(|(index, _)| (*index, self.inner.previous[*index], self.inner.current[*index]))
+            .collect();
+        self.inner.apply_local_impulse_nodes(&nodes, impulse)?;
+        let after = match self.combined_energy(ambient) {
+            Ok(energy) => energy.total_energy,
+            Err(error) => {
+                for (index, previous, current) in original_values {
+                    self.inner.previous[index] = previous;
+                    self.inner.current[index] = current;
+                }
+                return Err(error);
+            }
+        };
+        let actual_delta = after - before;
+        let tolerance = 2.0e-10 * amount.abs().max(1.0);
+        if !actual_delta.is_finite() || (actual_delta + amount).abs() > tolerance {
+            for (index, previous, current) in original_values {
+                self.inner.previous[index] = previous;
+                self.inner.current[index] = current;
+            }
+            return Err(ClosedWaveError::EnergySettlementFailed);
+        }
+        matter.stored_energy = credited;
+        Ok(())
+    }
+
     pub(crate) fn energy(&self) -> f64 {
         self.inner.energy()
     }
