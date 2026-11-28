@@ -230,6 +230,37 @@ fn invalidate_unupdated_constituent_accumulations(
     });
 }
 
+/// Exact world-space interaction point for the selected physical contact.
+/// Both endpoint locations come from the realized source geometry; no material
+/// centroid or cell-center proxy is used for field energy transfer.
+pub(crate) fn field_funding_contact_position(
+    operation: &EnvironmentalCombineOperation,
+    environment: &Environment,
+) -> Option<(f64, f64)> {
+    let (mut structure, indices_a) = restored_source(&operation.source_a, environment)?;
+    let indices_b = crate::physical_material::restore_material(
+        &mut structure,
+        &operation.source_b,
+        origin(),
+        &environment.catalog,
+    )?;
+    let unit_a = *indices_a.get(operation.unit_a)?;
+    let unit_b = *indices_b.get(operation.unit_b)?;
+    let endpoint_a = operation
+        .candidate
+        .endpoint_a
+        .world_point(structure.units.get(unit_a)?, &environment.catalog)?;
+    let endpoint_b = operation
+        .candidate
+        .endpoint_b
+        .world_point(structure.units.get(unit_b)?, &environment.catalog)?;
+    let position = (
+        0.5 * (endpoint_a.x + endpoint_b.x),
+        0.5 * (endpoint_a.y + endpoint_b.y),
+    );
+    (position.0.is_finite() && position.1.is_finite()).then_some(position)
+}
+
 fn restored_source(
     source: &PhysicalMaterial,
     environment: &Environment,
@@ -1615,6 +1646,30 @@ where
         attempt.settlement_transaction.heat_dissipated,
     ))
 }
+pub(crate) fn resolve_environmental_preserving_accumulation_field_funded_with_provider<P>(
+    operation: EnvironmentalCombineOperation,
+    environment: &mut Environment,
+    ledger: &mut EnergyLedger,
+    accumulation: &mut BTreeMap<String, f64>,
+    provider: &mut P,
+) -> Option<crate::state::EnvironmentalEnergySettlement>
+where
+    P: crate::energy_ledger::EnvironmentalEnergyProvider,
+{
+    let key = operation.accumulation_key.clone();
+    let accumulated_reaction = operation.accumulated_reaction;
+    let settlement = resolve_environmental_field_funded_with_provider(
+        operation,
+        environment,
+        ledger,
+        provider,
+    );
+    if settlement.is_none() {
+        accumulation.insert(key, accumulated_reaction);
+    }
+    settlement
+}
+
 pub(crate) fn resolve_environmental_preserving_accumulation_with_settlement(
     operation: EnvironmentalCombineOperation,
     environment: &mut Environment,
