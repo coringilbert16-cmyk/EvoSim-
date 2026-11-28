@@ -1281,7 +1281,13 @@ impl OpenBoundaryWaveField {
         let original_values: Vec<_> = nodes
             .iter()
             .filter(|(_, weight)| *weight != 0.0)
-            .map(|(index, _)| (*index, self.inner.previous[*index], self.inner.current[*index]))
+            .map(|(index, _)| {
+                (
+                    *index,
+                    self.inner.previous[*index],
+                    self.inner.current[*index],
+                )
+            })
             .collect();
         self.inner.apply_local_impulse_nodes(&nodes, impulse)?;
         let after = match self.combined_energy(ambient) {
