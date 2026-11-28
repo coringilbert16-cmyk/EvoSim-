@@ -3748,6 +3748,107 @@ mod tests {
                 && contact_position.1 <= simulation.environment.height,
             "field funding must use the selected contact inside the simulated world"
         );
+
+        // Exercise the detached transaction against the same ambient-aware
+        // open field that production Simulation now owns. This verifies the
+        // complete material + field inventory, not only the local debit helper.
+        let mut field_funded_simulation = simulation.clone();
+        field_funded_simulation.energy_ledger.total_structural_energy_delta = 0.0;
+        let ambient_config = crate::world_generated_ambient_mode::AmbientModeConfig::new(
+            field_funded_simulation.environment.width * field_funded_simulation.environment.height,
+            1.0,
+            0.0,
+            0.0,
+        )
+        .unwrap();
+        field_funded_simulation.ambient_energy =
+            crate::world_generated_ambient_mode::WorldGeneratedAmbientMode::new(
+                ambient_config,
+                0,
+            )
+            .unwrap();
+        let ambient_held = field_funded_simulation.ambient_energy.sample().total_energy;
+        field_funded_simulation.energy_ledger.initial_ambient_energy_held = ambient_held;
+        field_funded_simulation.energy_ledger.total_ambient_energy_held = ambient_held;
+        let mut open_field = crate::closed_boundary_wave_solver::OpenBoundaryWaveField::new(
+            30, 30, 1.0, 0.2, 2, 1.0,
+        )
+        .unwrap();
+        for y in 0..30 {
+            for x in 0..30 {
+                let radius_squared =
+                    (x as f64 - contact_position.0).powi(2)
+                        + (y as f64 - contact_position.1).powi(2);
+                let current = 20.0 * (-radius_squared / 8.0).exp();
+                open_field
+                    .set_initial_state(x, y, current - 0.1 * current, current)
+                    .unwrap();
+            }
+        }
+        field_funded_simulation
+            .install_spatial_wave_field(open_field)
+            .expect("matching ambient-aware field must install");
+        let initial_usable = field_funded_simulation.environment.chemistry_usable_energy;
+        let initial_field_energy = field_funded_simulation
+            .environment
+            .spatial_wave_field
+            .as_ref()
+            .unwrap()
+            .combined_energy(&field_funded_simulation.ambient_energy)
+            .unwrap()
+            .total_energy;
+        let funding_field = field_funded_simulation
+            .environment
+            .spatial_wave_field
+            .take()
+            .unwrap();
+        let mut provider = crate::closed_wave_field_funding::OpenWaveFieldFundingSource::new(
+            funding_field,
+            field_funded_simulation.ambient_energy.clone(),
+            contact_position.0,
+            contact_position.1,
+        );
+        let mut field_funded_accumulation = BTreeMap::new();
+        let settlement =
+            resolve_environmental_preserving_accumulation_field_funded_with_provider(
+                operation.clone(),
+                &mut field_funded_simulation.environment,
+                &mut field_funded_simulation.energy_ledger,
+                &mut field_funded_accumulation,
+                &mut provider,
+            );
+        field_funded_simulation.environment.spatial_wave_field = Some(provider.into_field());
+        assert!(settlement.is_some(), "eligible field-funded COMBINE must commit");
+        let final_field_energy = field_funded_simulation
+            .environment
+            .spatial_wave_field
+            .as_ref()
+            .unwrap()
+            .combined_energy(&field_funded_simulation.ambient_energy)
+            .unwrap()
+            .total_energy;
+        let field_debit = initial_field_energy - final_field_energy;
+        let surplus_credit =
+            field_funded_simulation.environment.chemistry_usable_energy - initial_usable;
+        assert!(field_debit >= -1e-8 && surplus_credit >= -1e-8);
+        assert!(
+            field_debit > 1e-8 || surplus_credit > 1e-8,
+            "a field-funded deficit or explicit favorable-reaction surplus must be settled"
+        );
+        let combined_inventory = field_funded_simulation
+            .combined_world_energy_inventory_snapshot()
+            .expect("installed field must participate in the whole-world inventory");
+        assert!(
+            combined_inventory.is_balanced_without_creation(1e-6),
+            "field-funded COMBINE must reconcile combined field and material energy; residual={:?}",
+            combined_inventory.residual()
+        );
+        assert!(
+            combined_inventory
+                .ambient_schedule_residual()
+                .is_some_and(|residual| residual.abs() <= 1e-6),
+            "ambient envelope accounting must remain independent of the carrier inventory"
+        );
         // Capture the reactant composition independently of the transaction so
         // the realized product can be checked for composition and aggregate-property
         // conservation, not only for the existence of a newly formed bond.
