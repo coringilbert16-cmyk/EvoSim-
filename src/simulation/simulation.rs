@@ -1168,12 +1168,12 @@ impl Simulation {
             // COMBINE must draw its deficit from the field at the actual selected
             // contact point. The legacy environmental pool remains only for worlds
             // that have not installed the spatial field.
-            let energy_settlement = if let Some(field) = self.environment.spatial_wave_field.take() {
-                let contact_position =
-                    crate::environmental_combine::field_funding_contact_position(
-                        &operation,
-                        &self.environment,
-                    );
+            let energy_settlement = if let Some(field) = self.environment.spatial_wave_field.take()
+            {
+                let contact_position = crate::environmental_combine::field_funding_contact_position(
+                    &operation,
+                    &self.environment,
+                );
                 if let Some((x, y)) = contact_position {
                     let mut provider =
                         crate::closed_wave_field_funding::OpenWaveFieldFundingSource::new(
