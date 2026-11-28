@@ -5,7 +5,7 @@
 //! production simulation tick or alter chemistry's structural-energy model.
 
 use crate::closed_boundary_wave_solver::{
-    ClosedBoundaryWaveField, ClosedWaveError, MatterEnergyAccount,
+    ClosedBoundaryWaveField, ClosedWaveError, MatterEnergyAccount, OpenBoundaryWaveField,
 };
 use crate::energy_ledger::{
     EnvironmentalEnergyProvider, EnvironmentalEnergyRequest, StagedEnvironmentalFunding,
@@ -95,6 +95,94 @@ impl EnvironmentalEnergyProvider for ClosedWaveFieldFundingSource {
 
     fn cancel_funding(&mut self, _staged_source: Self::StagedSource) {
         debug_assert!(self.pending, "field funding must be staged before cancel");
+        self.pending = false;
+    }
+}
+
+/// Staged local funding from the live ambient-aware, radiating field.
+/// The ambient sample is held fixed for the transaction and the combined field
+/// inventory (disturbance + ambient + cross energy) is debited atomically.
+pub(crate) struct OpenWaveFieldFundingSource {
+    field: OpenBoundaryWaveField,
+    ambient: crate::world_generated_ambient_mode::WorldGeneratedAmbientMode,
+    position_x_l: f64,
+    position_y_l: f64,
+    pending: bool,
+}
+
+pub(crate) struct StagedOpenWaveField {
+    field: OpenBoundaryWaveField,
+}
+
+impl OpenWaveFieldFundingSource {
+    pub(crate) fn new(
+        field: OpenBoundaryWaveField,
+        ambient: crate::world_generated_ambient_mode::WorldGeneratedAmbientMode,
+        position_x_l: f64,
+        position_y_l: f64,
+    ) -> Self {
+        Self {
+            field,
+            ambient,
+            position_x_l,
+            position_y_l,
+            pending: false,
+        }
+    }
+
+    pub(crate) fn field(&self) -> &OpenBoundaryWaveField {
+        &self.field
+    }
+
+    pub(crate) fn into_field(self) -> OpenBoundaryWaveField {
+        self.field
+    }
+
+    pub(crate) fn has_pending_funding(&self) -> bool {
+        self.pending
+    }
+}
+
+impl EnvironmentalEnergyProvider for OpenWaveFieldFundingSource {
+    type StagedSource = StagedOpenWaveField;
+
+    fn stage_funding(
+        &mut self,
+        request: EnvironmentalEnergyRequest,
+    ) -> Option<StagedEnvironmentalFunding<Self::StagedSource>> {
+        if self.pending {
+            return None;
+        }
+        let mut staged_field = self.field.clone();
+        let mut receiver = MatterEnergyAccount::new(0.0).ok()?;
+        staged_field
+            .transfer_to_matter_with_ambient(
+                self.position_x_l,
+                self.position_y_l,
+                request.required_external_input,
+                &mut receiver,
+                &self.ambient,
+            )
+            .ok()?;
+        let funding = StagedEnvironmentalFunding::new(
+            request,
+            receiver.stored_energy(),
+            StagedOpenWaveField {
+                field: staged_field,
+            },
+        )?;
+        self.pending = true;
+        Some(funding)
+    }
+
+    fn commit_funding(&mut self, staged_source: Self::StagedSource) {
+        debug_assert!(self.pending, "open-field funding must be staged before commit");
+        self.field = staged_source.field;
+        self.pending = false;
+    }
+
+    fn cancel_funding(&mut self, _staged_source: Self::StagedSource) {
+        debug_assert!(self.pending, "open-field funding must be staged before cancel");
         self.pending = false;
     }
 }
@@ -351,7 +439,68 @@ mod tests {
             .unwrap();
         source.commit_funding(retry.staged_source);
     }
+    fn ambient_mode() -> crate::world_generated_ambient_mode::WorldGeneratedAmbientMode {
+        let config = crate::world_generated_ambient_mode::AmbientModeConfig::new(
+            81.0, 2.0, 0.0, 0.0,
+        )
+        .unwrap();
+        crate::world_generated_ambient_mode::WorldGeneratedAmbientMode::new(config, 0).unwrap()
+    }
+
+    fn energized_open_field() -> OpenBoundaryWaveField {
+        let mut field = OpenBoundaryWaveField::new(9, 9, 1.0, 0.2, 2, 2.0).unwrap();
+        for y in 0..9 {
+            for x in 0..9 {
+                let radius_squared = (x as f64 - 4.0).powi(2) + (y as f64 - 4.0).powi(2);
+                let current = (-radius_squared / 8.0).exp();
+                field.set_initial_state(x, y, current - 0.1 * current, current).unwrap();
+            }
+        }
+        field
+    }
+
     #[test]
+    fn ambient_aware_open_field_debit_reconciles_combined_energy_exactly() {
+        let ambient = ambient_mode();
+        let field = energized_open_field();
+        let initial = field.combined_energy(&ambient).unwrap().total_energy;
+        let mut source = OpenWaveFieldFundingSource::new(field, ambient.clone(), 4.0, 4.0);
+        let request = EnvironmentalEnergyRequest::new(0.001).unwrap();
+
+        let staged = source.stage_funding(request).unwrap();
+        assert!(staged.satisfies_request());
+        assert_eq!(staged.transferred, 0.001);
+        assert_eq!(
+            source.field().combined_energy(&ambient).unwrap().total_energy,
+            initial,
+            "staging must not mutate the live ambient-aware field"
+        );
+        assert!(source.has_pending_funding());
+
+        source.commit_funding(staged.staged_source);
+        assert!(!source.has_pending_funding());
+        let final_energy = source.field().combined_energy(&ambient).unwrap().total_energy;
+        assert!((initial - final_energy - 0.001).abs() < 2.0e-10);
+    }
+
+    #[test]
+    fn ambient_aware_open_field_cancel_and_insufficient_energy_leave_live_state_unchanged() {
+        let ambient = ambient_mode();
+        let field = energized_open_field();
+        let initial = field.combined_energy(&ambient).unwrap().total_energy;
+        let mut source = OpenWaveFieldFundingSource::new(field, ambient.clone(), 4.0, 4.0);
+        let staged = source
+            .stage_funding(EnvironmentalEnergyRequest::new(0.001).unwrap())
+            .unwrap();
+        assert!(source.stage_funding(EnvironmentalEnergyRequest::new(1.0e6).unwrap()).is_none());
+        source.cancel_funding(staged.staged_source);
+        assert!(!source.has_pending_funding());
+        assert_eq!(source.field().combined_energy(&ambient).unwrap().total_energy, initial);
+        assert!(source.stage_funding(EnvironmentalEnergyRequest::new(1.0e6).unwrap()).is_none());
+    }
+
+    #[test]
+    fn multi_site_boundary_stage_debits_measured_energy_proportionally_and_atomically() {    #[test]
     fn multi_site_boundary_stage_debits_measured_energy_proportionally_and_atomically() {
         let field = energized_field();
         let initial_energy = field.energy();
