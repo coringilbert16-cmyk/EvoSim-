@@ -1589,7 +1589,10 @@ where
         attempt.settlement_transaction.heat_dissipated,
     )?;
     if balance.required_external_input <= 0.0 {
-        return None;
+        // No field debit is needed. Preserve the existing explicit surplus
+        // destination for favorable reactions; only positive deficits are
+        // eligible for local field funding.
+        return resolve_environmental_with_settlement(operation, environment, ledger);
     }
     let next_total_structural = staged_ledger.total_structural_energy_held + structural_delta;
     if !next_total_structural.is_finite() {
