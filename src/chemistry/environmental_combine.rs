@@ -3739,6 +3739,15 @@ mod tests {
                 accumulation.values().copied().collect::<Vec<_>>()
             )
         });
+        let contact_position = field_funding_contact_position(&operation, &simulation.environment)
+            .expect("selected COMBINE endpoints must resolve to a physical world-space contact");
+        assert!(
+            contact_position.0 >= 0.0
+                && contact_position.0 <= simulation.environment.width
+                && contact_position.1 >= 0.0
+                && contact_position.1 <= simulation.environment.height,
+            "field funding must use the selected contact inside the simulated world"
+        );
         // Capture the reactant composition independently of the transaction so
         // the realized product can be checked for composition and aggregate-property
         // conservation, not only for the existence of a newly formed bond.
