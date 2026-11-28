@@ -1164,13 +1164,49 @@ impl Simulation {
             let accumulated_reaction = Some(operation.accumulated_reaction);
             let product_cell = operation.cell_a;
             let product_material_index = operation.material_a;
-            let energy_settlement =
+            // When the persistent ambient-aware field is installed, environmental
+            // COMBINE must draw its deficit from the field at the actual selected
+            // contact point. The legacy environmental pool remains only for worlds
+            // that have not installed the spatial field.
+            let energy_settlement = if let Some(field) = self.environment.spatial_wave_field.take()
+            {
+                let contact_position = crate::environmental_combine::field_funding_contact_position(
+                    &operation,
+                    &self.environment,
+                );
+                if let Some((x, y)) = contact_position {
+                    let mut provider =
+                        crate::closed_wave_field_funding::OpenWaveFieldFundingSource::new(
+                            field,
+                            self.ambient_energy.clone(),
+                            x,
+                            y,
+                        );
+                    let settlement = crate::environmental_combine::resolve_environmental_preserving_accumulation_field_funded_with_provider(
+                        operation,
+                        &mut self.environment,
+                        &mut self.energy_ledger,
+                        &mut self.chemical_reaction_accumulation,
+                        &mut provider,
+                    );
+                    self.environment.spatial_wave_field = Some(provider.into_field());
+                    settlement
+                } else {
+                    self.environment.spatial_wave_field = Some(field);
+                    self.chemical_reaction_accumulation.insert(
+                        operation.accumulation_key.clone(),
+                        operation.accumulated_reaction,
+                    );
+                    None
+                }
+            } else {
                 crate::environmental_combine::resolve_environmental_preserving_accumulation_with_settlement(
                     operation,
                     &mut self.environment,
                     &mut self.energy_ledger,
                     &mut self.chemical_reaction_accumulation,
-                );
+                )
+            };
             let committed = energy_settlement.is_some();
             let energy_settlement = energy_settlement.unwrap_or_default();
             if committed {
